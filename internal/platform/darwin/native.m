@@ -441,6 +441,10 @@ extern void vivaCompositionInput(
 );
 
 extern unsigned char *vivaCopyText(uintptr_t callbackHandle, void *view, size_t *length);
+static int vivaTestCutAllowed = 1;
+__attribute__((weak)) int vivaCanCut(uintptr_t callbackHandle, void *view) {
+    return vivaTestCutAllowed;
+}
 extern void vivaTextCompositionLost(uintptr_t callbackHandle, void *view, int reason);
 
 extern int vivaPressAt(
@@ -1281,6 +1285,7 @@ static NSString *viva_single_line_paste(NSString *value) {
 - (void)detachCallbacks;
 - (void)notifyCompositionLost;
 - (void)endOwnedNativeComposition;
+- (void)cancelMarkedSelectionComposition;
 - (BOOL)rebuildTextTexture;
 - (BOOL)rebuildTextLabels;
 - (viva_editor_line)newTextLine;
@@ -2157,11 +2162,7 @@ static int viva_navigation_command(SEL selector) {
             _textSelectionDragging = NO;
             if (_hasMarkedText) {
                 uint64_t generation = _textInputGeneration;
-                if (_tentativeComposition) {
-                    [self endOwnedNativeComposition];
-                } else {
-                    [self.inputContext discardMarkedText];
-                }
+                [self cancelMarkedSelectionComposition];
                 if (_textInputGeneration != generation || !_textInputEnabled) {
                     return YES;
                 }
@@ -2426,6 +2427,30 @@ static void viva_set_secure_event_input(BOOL on) {
     _discardingComposition = previousDiscarding;
     if (_textInputGeneration == generation) {
         [self notifyCompositionLost];
+    }
+}
+
+- (void)cancelMarkedSelectionComposition {
+    if (!_hasMarkedText) {
+        return;
+    }
+    if (_tentativeComposition) {
+        [self endOwnedNativeComposition];
+        return;
+    }
+    uint64_t generation = _textInputGeneration;
+    _hasMarkedText = NO;
+    _markedRange = NSMakeRange(0, 0);
+    BOOL previousDiscarding = _discardingComposition;
+    _discardingComposition = YES;
+    [self.inputContext discardMarkedText];
+    _discardingComposition = previousDiscarding;
+    if (_textInputGeneration == generation && _textInputEnabled) {
+        [self emitTextKind:VIVA_TEXT_CANCEL_COMPOSITION
+                      text:@""
+             selectedRange:NSMakeRange(0, 0)
+           replacementRange:NSMakeRange(NSNotFound, 0)
+                   command:0];
     }
 }
 
@@ -3169,8 +3194,11 @@ static void viva_set_secure_event_input(BOOL on) {
     [self copyToPasteboard];
 }
 
-// cut: copies, then asks the application to remove its selection.
+// The application can veto an unsafe source edit before the pasteboard changes.
 - (void)cut:(id)sender {
+    if (!_textInputEnabled || _textSecure || _hasMarkedText || !vivaCanCut(_callbackHandle, self)) {
+        return;
+    }
     if (![self copyToPasteboard]) {
         return;
     }

@@ -6,6 +6,7 @@ package darwin
 #include <objc/runtime.h>
 #include <objc/message.h>
 #include <CoreFoundation/CoreFoundation.h>
+#include <CoreGraphics/CoreGraphics.h>
 #include <stdint.h>
 #include <limits.h>
 #include <stdlib.h>
@@ -96,6 +97,23 @@ static void tentative_select(void *view, unsigned long start, unsigned long leng
 static void tentative_command(void *view) {
     ((void (*)(id, SEL, SEL))objc_msgSend)((id)view, sel_registerName("doCommandBySelector:"), sel_registerName("moveWordLeft:"));
 }
+static int tentative_command_a(void *view) {
+    id pool = ((id (*)(id, SEL))objc_msgSend)((id)objc_getClass("NSAutoreleasePool"), sel_registerName("alloc"));
+    pool = ((id (*)(id, SEL))objc_msgSend)(pool, sel_registerName("init"));
+    CGEventRef keyEvent = CGEventCreateKeyboardEvent(NULL, 0, true);
+    if (keyEvent == NULL) {
+        ((void (*)(id, SEL))objc_msgSend)(pool, sel_registerName("drain"));
+        return 0;
+    }
+    UniChar character = 'a';
+    CGEventKeyboardSetUnicodeString(keyEvent, 1, &character);
+    CGEventSetFlags(keyEvent, kCGEventFlagMaskCommand);
+    id event = ((id (*)(id, SEL, CGEventRef))objc_msgSend)((id)objc_getClass("NSEvent"), sel_registerName("eventWithCGEvent:"), keyEvent);
+    CFRelease(keyEvent);
+    int handled = ((BOOL (*)(id, SEL, id))objc_msgSend)((id)view, sel_registerName("performKeyEquivalent:"), event);
+    ((void (*)(id, SEL))objc_msgSend)(pool, sel_registerName("drain"));
+    return handled;
+}
 static void tentative_resign(void *view) {
     ((BOOL (*)(id, SEL))objc_msgSend)((id)view, sel_registerName("resignFirstResponder"));
 }
@@ -167,9 +185,10 @@ func tentativeBridgeCancel(view unsafe.Pointer) { C.tentative_cancel(view) }
 func tentativeBridgeSelect(view unsafe.Pointer, start, length int) {
 	C.tentative_select(view, C.ulong(start), C.ulong(length))
 }
-func tentativeBridgeCommand(view unsafe.Pointer) { C.tentative_command(view) }
-func tentativeBridgeResign(view unsafe.Pointer)  { C.tentative_resign(view) }
-func tentativeBridgeDetach(view unsafe.Pointer)  { C.tentative_detach(view) }
+func tentativeBridgeCommand(view unsafe.Pointer)       { C.tentative_command(view) }
+func tentativeBridgeCommandA(view unsafe.Pointer) bool { return C.tentative_command_a(view) != 0 }
+func tentativeBridgeResign(view unsafe.Pointer)        { C.tentative_resign(view) }
+func tentativeBridgeDetach(view unsafe.Pointer)        { C.tentative_detach(view) }
 func tentativeBridgeUnmarkOnDiscard(enabled bool) {
 	C.tentative_unmark_on_discard(C.int(boolInt(enabled)))
 }

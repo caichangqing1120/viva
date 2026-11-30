@@ -210,16 +210,6 @@ func newPainterWithClock(canvas *gfx.Canvas, config *Config, clock func() time.D
 		}
 		return value
 	}
-	painter.canCut = func() bool {
-		active := painter.activeText
-		if active == nil || active.CanCut == nil {
-			return true
-		}
-		epoch, before := painter.textEpoch, painter.nativeText.State
-		allowed := active.CanCut()
-		return allowed && painter.activeText == active && painter.textEpoch == epoch && painter.nativeText.State == before &&
-			active.State.Value == before.Value && platformTextState(active.State).Selection == before.Selection
-	}
 	painter.customTitlebar = config.WindowMode == WindowCustomTitlebar
 	if painter.customTitlebar && controlsDrawnByViva {
 		painter.controls = newWindowControls(config)
@@ -1479,6 +1469,18 @@ func (painter *painter) syncTextInput() platform.TextInputUpdate {
 	painter.noteKeyboardTarget(context.ID, input != nil && context.Terminal && input.KeyReleases)
 	if input == nil {
 		return painter.disableTextInput()
+	}
+	if painter.canCut == nil && input.CanCut != nil {
+		painter.canCut = func() bool {
+			active := painter.activeText
+			if active == nil || active.CanCut == nil {
+				return true
+			}
+			epoch, before := painter.textEpoch, painter.nativeText.State
+			allowed := active.CanCut()
+			return allowed && painter.activeText == active && painter.textEpoch == epoch && painter.nativeText.State == before &&
+				active.State.Value == before.Value && platformTextState(active.State).Selection == before.Selection
+		}
 	}
 	// What the application leaves unset comes from the component's declaration.
 	bounds, fontSize, weight, tint := input.Bounds, input.FontSize, input.Weight, input.Color

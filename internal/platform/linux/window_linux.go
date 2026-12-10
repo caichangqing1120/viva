@@ -277,6 +277,7 @@ const (
 	commandFullscreenAllMonitors
 	// commandWake does nothing but make the loop look at its connection again.
 	commandWake
+	commandMinimize
 )
 
 type nativeWindow struct {
